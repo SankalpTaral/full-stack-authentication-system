@@ -10,7 +10,7 @@ export const login = (req,res) =>{
         const accessToken = jwt.sign(
             {userId : 12345 , name : " Sankalp" , branch : "CSE", yograd : 2025},
             process.env.ACCESS_TOKEN_SECRET,
-            {expiresIn : "1m"}
+            {expiresIn : "30s"}
         )
 
           const refreshToken = jwt.sign(
