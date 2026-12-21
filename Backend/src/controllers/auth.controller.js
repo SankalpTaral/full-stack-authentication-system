@@ -33,3 +33,37 @@ export const login = (req,res) =>{
         })
     }
 }
+export const refresh = (req,res) =>{
+
+    const  {refreshToken} = req.body;
+
+    if(!refreshToken){
+        return res.status(400).json({
+            success : false,
+            message : "Refresh token is missing"
+        })
+    }
+    console.log(refreshToken);
+    
+    try{
+        const token = jwt.verify(refreshToken,process.env.REFRESH_TOKEN_SECRET);
+
+          const newAccessToken = jwt.sign(
+            {userId : 12345 , name : " Sankalp" , branch : "CSE", yograd : 2025},
+            process.env.ACCESS_TOKEN_SECRET,
+            {expiresIn : "1m"}
+        )
+
+         return res.status(200).json({
+            success : true,
+             newAccessToken,
+        })
+
+    }catch(err){
+        console.log(err.message);
+           return res.status(400).json({
+            success : false,
+            message : "Refresh token is invalid or expired"
+        })
+    }
+}
