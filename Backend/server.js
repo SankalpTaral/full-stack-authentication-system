@@ -1,7 +1,17 @@
 import 'dotenv/config';
 import app from './src/app.js';
+import express from "express"
+import authRouter from './src/routes/auth.router.js';
+import userRouter from './src/routes/user.router.js';
 
-const PORT = process.env.PORT || 5000;
+app.use(express.json());
+
+
+app.use("/auth", authRouter)
+app.use("/user", userRouter)
+
+const PORT = process.env.PORT || 4000;
+
 
 const server = app.listen(PORT, () => {
   console.log(`Server connected successfully on port ${PORT}`);
