@@ -145,3 +145,10 @@ const { name, email, password } = result.data;
 - registerSchema = validation rules.
 - .safeParse() = checks data against those rules.
 - result = contains the validation outcome.
+- email : z.string().email("Invalid email address") we write the custom error message
+``` js
+- export const loginSchema = z.object({
+  email : z.string().email("Invalid email address"),
+  password : z.string().min(8,"Password must have atleast 8 characters")
+}).strict();// use .strict outside okay 
+```
