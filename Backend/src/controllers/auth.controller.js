@@ -3,7 +3,7 @@ import bcrypt from "bcrypt";
 import User from "../models/user.model.js";
 import { loginSchema, registerSchema } from "../validators/auth.validator.js";
 import Session from "../models/session.model.js";
-import crypto from "crypto"
+import crypto from "crypto";
 export const login = async (req, res) => {
   try {
     const validateLoginData = loginSchema.safeParse(req.body);
@@ -36,15 +36,13 @@ export const login = async (req, res) => {
       });
     }
 
-    // Creating a session on login 
+    // Creating a session on login
     const session = await Session.create({
-      userId : user._id,
-      refreshTokenHash : "Temporary",
-      device : req.headers["user-agent"] || "Unknown",
-      expiresAt :  new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7d
-    })
-
-
+      userId: user._id,
+      refreshTokenHash: "Temporary",
+      device: req.headers["user-agent"] || "Unknown",
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7d
+    });
 
     const accessToken = jwt.sign(
       {
@@ -52,14 +50,16 @@ export const login = async (req, res) => {
       },
       process.env.ACCESS_TOKEN_SECRET,
       {
-        expiresIn: "15m",
+        expiresIn: "1m",
       },
     );
 
+    const jti = crypto.randomUUID();
     const refreshToken = jwt.sign(
       {
         userId: user._id,
-        sessionId : session._id
+        sessionId: session._id,
+        jti,
       },
       process.env.REFRESH_TOKEN_SECRET,
       {
@@ -67,17 +67,19 @@ export const login = async (req, res) => {
       },
     );
 
-    // Generate a refresh Token Hash 
+
+    // Generate a refresh Token Hash
 
     // syntax 1.create a sha hashing object , 2.pass your actual token , 3.after finishing the process comvert it into fix lenght hash.
 
-    const refreshTokenHash = crypto.createHash("sha256").update(refreshToken).digest("hex");
-
-    
+    const refreshTokenHash = crypto
+      .createHash("sha256")
+      .update(refreshToken)
+      .digest("hex");
 
     // update the token inside session
 
-    session.refreshTokenHash =  refreshTokenHash;
+    session.refreshTokenHash = refreshTokenHash;
 
     // save it
     await session.save();
@@ -98,7 +100,11 @@ export const login = async (req, res) => {
     });
   }
 };
-export const refresh = (req, res) => {
+
+
+
+export const refresh = async (req, res) => {
+  // STEP 1: Receive refresh token from request body
   const { refreshToken } = req.body;
 
   if (!refreshToken) {
@@ -107,29 +113,130 @@ export const refresh = (req, res) => {
       message: "Refresh token is missing",
     });
   }
-  console.log(refreshToken);
 
   try {
-    const token = jwt.verify(refreshToken, process.env.REFRESH_TOKEN_SECRET);
-
-    const newAccessToken = jwt.sign(
-      { userId: 12345, name: " Sankalp", branch: "CSE", yograd: 2025 },
-      process.env.ACCESS_TOKEN_SECRET,
-      { expiresIn: "1m" },
+    // STEP 2: Verify refresh token signature and expiry
+    const decodedToken = jwt.verify(
+      refreshToken,
+      process.env.REFRESH_TOKEN_SECRET
     );
 
+    // Extract user and session information
+    const { userId, sessionId, jti } = decodedToken;
+
+    // STEP 3: Find the corresponding session in MongoDB
+    const session = await Session.findOne({
+      _id: sessionId,
+      userId: userId,
+    });
+
+    if (!session) {
+      return res.status(401).json({
+        success: false,
+        message: "Session not found. Please login again.",
+      });
+    }
+
+    // STEP 4: Check whether the session has already been revoked
+    if (session.revokedAt) {
+      return res.status(401).json({
+        success: false,
+        message: "Session has been revoked. Please login again.",
+      });
+    }
+
+    // STEP 5: Check session expiry
+    if (session.expiresAt < new Date()) {
+      return res.status(401).json({
+        success: false,
+        message: "Session has expired.",
+      });
+    }
+
+    // STEP 6: Check whether this token's JTI was already used
+    if (session.usedRefreshTokenIds.includes(jti)) {
+      session.revokedAt = new Date();
+      await session.save();
+
+      return res.status(401).json({
+        success: false,
+        message: "Refresh token reuse detected. Please login again.",
+      });
+    }
+
+    // STEP 7: Hash the incoming refresh token
+    const incomingTokenHash = crypto
+      .createHash("sha256")
+      .update(refreshToken)
+      .digest("hex");
+
+    // Compare incoming hash with the hash stored in MongoDB
+    if (incomingTokenHash !== session.refreshTokenHash) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid refresh token.",
+      });
+    }
+
+    // STEP 8: Generate a new access token
+    const newAccessToken = jwt.sign(
+      {
+        userId: userId,
+      },
+      process.env.ACCESS_TOKEN_SECRET,
+      {
+        expiresIn: "1m", // Testing purpose
+      }
+    );
+
+    // STEP 9: Generate a new unique JTI
+    const newJti = crypto.randomUUID();
+
+    // STEP 10: Generate a new refresh token
+    const newRefreshToken = jwt.sign(
+      {
+        userId: userId,
+        sessionId: sessionId,
+        jti: newJti,
+      },
+      process.env.REFRESH_TOKEN_SECRET,
+      {
+        expiresIn: "7d",
+      }
+    );
+
+    // STEP 11: Hash the newly generated refresh token
+    const newRefreshTokenHash = crypto
+      .createHash("sha256")
+      .update(newRefreshToken)
+      .digest("hex");
+
+    // STEP 12: Mark old JTI as used and store new token hash
+    session.usedRefreshTokenIds.push(jti);
+    session.refreshTokenHash = newRefreshTokenHash;
+
+    // Save both changes to MongoDB
+    await session.save();
+
+    // STEP 13: Return the new tokens
     return res.status(200).json({
       success: true,
-      newAccessToken,
+      message: "Token refreshed successfully",
+      accessToken: newAccessToken,
+      refreshToken: newRefreshToken,
     });
+
   } catch (err) {
-    console.log(err.message);
-    return res.status(400).json({
+    console.error("Refresh error:", err.message);
+
+    return res.status(401).json({
       success: false,
-      message: "Refresh token is invalid or expired",
+      message: "Refresh token is invalid or expired.",
     });
   }
 };
+
+
 
 export const register = async (req, res) => {
   try {

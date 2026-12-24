@@ -27,10 +27,15 @@ const sessionSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    usedRefreshTokenIds: {
+      type: [String],
+      default: [],
+    },
   },
+
   {
     timestamps: true,
-  }
+  },
 );
 
 const Session = mongoose.model("Session", sessionSchema);
